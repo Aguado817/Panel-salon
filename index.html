@@ -1737,6 +1737,10 @@
     const ytTag = document.createElement("script");
     ytTag.src = "https://www.youtube.com/iframe_api";
     document.head.appendChild(ytTag);
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
   </script>
 </body>
 </html>
