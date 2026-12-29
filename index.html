@@ -562,7 +562,7 @@
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     /* ============================================================================
-       1. INICIALIZACIÓN DE FIREBASE
+1. INICIALIZACIÓN DE FIREBASE
        ============================================================================ */
     const firebaseConfig = {
       apiKey: "AIzaSyAOfF7peG-uSaeRMRc1T8JXm761jWtLn48",
@@ -578,7 +578,7 @@
     const db = getFirestore(app);
 
     /* ============================================================================
-       2. ESTADO GLOBAL Y CONSTANTES
+2. ESTADO GLOBAL Y CONSTANTES
        ============================================================================ */
     const DEFAULT_STATE = {
       brightness: 100,
@@ -606,7 +606,28 @@
 
     const RTC_CONFIG = {
       iceServers: [
-        { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }
+        { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
+        { urls: "stun:stun.relay.metered.ca:80" },
+        {
+          urls: "turn:es.relay.metered.ca:80",
+          username: "947e3d95dbdd34969873f570",
+          credential: "rvWPg9VcVkmF7M9g"
+        },
+        {
+          urls: "turn:es.relay.metered.ca:80?transport=tcp",
+          username: "947e3d95dbdd34969873f570",
+          credential: "rvWPg9VcVkmF7M9g"
+        },
+        {
+          urls: "turn:es.relay.metered.ca:443",
+          username: "947e3d95dbdd34969873f570",
+          credential: "rvWPg9VcVkmF7M9g"
+        },
+        {
+          urls: "turns:es.relay.metered.ca:443?transport=tcp",
+          username: "947e3d95dbdd34969873f570",
+          credential: "rvWPg9VcVkmF7M9g"
+        }
       ]
     };
 
@@ -645,7 +666,7 @@
     let callUnsubs = [];
 
     /* ============================================================================
-       3. UTILIDADES
+3. UTILIDADES
        ============================================================================ */
     function showToast(msg, type = "info") {
       const container = document.getElementById("toast-container");
@@ -691,7 +712,7 @@
     }
 
     /* ============================================================================
-       4. AUTENTICACIÓN Y GESTIÓN DE PERFIL
+4. AUTENTICACIÓN Y GESTIÓN DE PERFIL
        ============================================================================ */
     document.getElementById("login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -767,7 +788,7 @@
     }
 
     /* ============================================================================
-       5. SUSCRIPCIONES A CLOUD FIRESTORE
+5. SUSCRIPCIONES A CLOUD FIRESTORE
        ============================================================================ */
     function subscribeFirestore() {
       // 1. Estado principal: state/main
@@ -856,7 +877,7 @@
     }
 
     /* ============================================================================
-       6. SINCRONIZACIÓN DE ESTADO CON LA INTERFAZ
+6. SINCRONIZACIÓN DE ESTADO CON LA INTERFAZ
        ============================================================================ */
     function applyStateToUI() {
       // --- Controles del Mando ---
@@ -920,7 +941,7 @@
     }
 
     /* ============================================================================
-       7. PANTALLA DEL SALÓN: RELOJ, DOBLE FOTO AUTOMÁTICA Y PIN INFANTIL
+7. PANTALLA DEL SALÓN: RELOJ, DOBLE FOTO AUTOMÁTICA Y PIN INFANTIL
        ============================================================================ */
     function startClock() {
       const tick = () => {
@@ -1089,7 +1110,7 @@
     });
 
     /* ============================================================================
-       8. REPRODUCTOR DE RADIO Y YOUTUBE (CON ORIGIN + REFERRERPOLICY)
+8. REPRODUCTOR DE RADIO Y YOUTUBE (CON ORIGIN + REFERRERPOLICY)
        ============================================================================ */
     window.onYouTubeIframeAPIReady = function () {
       ytPlayer = new YT.Player("yt-player", {
@@ -1200,7 +1221,7 @@
     }
 
     /* ============================================================================
-       9. MANDO MÓVIL: CONTROLES, YOUTUBE, RADIO, FOTOS Y AJUSTES
+9. MANDO MÓVIL: CONTROLES, YOUTUBE, RADIO, FOTOS Y AJUSTES
        ============================================================================ */
     // Navegación de 4 pestañas
     document.querySelectorAll(".nav-btn").forEach(btn => {
@@ -1526,7 +1547,7 @@
     document.getElementById("btn-mando-logout").addEventListener("click", doLogout);
 
     /* ============================================================================
-       10. VIDEOLLAMADA BIDIRECCIONAL WEBRTC (FIRESTORE calls/current)
+10. VIDEOLLAMADA BIDIRECCIONAL WEBRTC (FIRESTORE calls/current)
        ============================================================================ */
     function clearCallUnsubs() {
       callUnsubs.forEach(u => { try { u(); } catch {} });
@@ -1583,7 +1604,13 @@
       document.getElementById("mando-remote-video").srcObject = remoteStream;
 
       localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
-      pc.ontrack = (e) => e.streams[0].getTracks().forEach(t => remoteStream.addTrack(t));
+      pc.ontrack = (e) => {
+        if (e.streams && e.streams[0]) {
+          e.streams[0].getTracks().forEach(t => remoteStream.addTrack(t));
+        } else if (e.track) {
+          remoteStream.addTrack(e.track);
+        }
+      };
 
       pc.onicecandidate = (e) => {
         if (e.candidate) addDoc(offerCandidates, e.candidate.toJSON()).catch(() => {});
@@ -1597,23 +1624,27 @@
         createdAt: Date.now()
       });
 
-      const u1 = onSnapshot(callDoc, (snap) => {
+      let answerCandidatesSubscribed = false;
+      const u1 = onSnapshot(callDoc, async (snap) => {
         const data = snap.data();
         if (pc && !pc.currentRemoteDescription && data && data.answer) {
-          pc.setRemoteDescription(new RTCSessionDescription(data.answer));
+          await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
           document.getElementById("mando-call-badge").textContent = "Conectado";
+          if (!answerCandidatesSubscribed) {
+            answerCandidatesSubscribed = true;
+            const u2 = onSnapshot(answerCandidates, (cSnap) => {
+              cSnap.docChanges().forEach(c => {
+                if (c.type === "added" && pc) {
+                  pc.addIceCandidate(new RTCIceCandidate(c.doc.data())).catch(() => {});
+                }
+              });
+            });
+            callUnsubs.push(u2);
+          }
         }
       });
 
-      const u2 = onSnapshot(answerCandidates, (snap) => {
-        snap.docChanges().forEach(c => {
-          if (c.type === "added" && pc) {
-            pc.addIceCandidate(new RTCIceCandidate(c.doc.data())).catch(() => {});
-          }
-        });
-      });
-
-      callUnsubs.push(u1, u2);
+      callUnsubs.push(u1);
     }
 
     async function answerIncomingCallInSalon(offer) {
@@ -1637,7 +1668,13 @@
       document.getElementById("salon-remote-video").srcObject = remoteStream;
 
       localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
-      pc.ontrack = (e) => e.streams[0].getTracks().forEach(t => remoteStream.addTrack(t));
+      pc.ontrack = (e) => {
+        if (e.streams && e.streams[0]) {
+          e.streams[0].getTracks().forEach(t => remoteStream.addTrack(t));
+        } else if (e.track) {
+          remoteStream.addTrack(e.track);
+        }
+      };
 
       pc.onicecandidate = (e) => {
         if (e.candidate) addDoc(answerCandidates, e.candidate.toJSON()).catch(() => {});
@@ -1693,7 +1730,7 @@
     }
 
     /* ============================================================================
-       11. ARRANQUE INICIAL
+11. ARRANQUE INICIAL
        ============================================================================ */
     startClock();
     const ytTag = document.createElement("script");
